@@ -81,7 +81,7 @@ DATABASES = {
             # Reuse the connection between requests: a fresh TLS handshake to
             # the hosted database costs more than most queries. Set 0 to turn
             # off if the database runs short of connections.
-            "CONN_MAX_AGE": config("DB_CONN_MAX_AGE", cast=int, default=60),
+            "CONN_MAX_AGE": config("DB_CONN_MAX_AGE", cast=int, default=0),
             "CONN_HEALTH_CHECKS": True,
         }
     }
