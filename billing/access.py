@@ -133,10 +133,15 @@ def tenant_access(tenant_id, role):
         }
 
     row = TenantBilling.objects.filter(pk=tenant_id).first()
-    pending = SubscriptionPayment.objects.filter(
-        tenant_id=tenant_id, status="PENDING"
-    ).exists()
-    status = period_status(row, payment_pending=pending)
+    status = period_status(row)
+    # A pending payment only changes the verdict once a period has run out, so
+    # healthy tenants skip that query on every single request.
+    if status in ("expired", "trial_expired") and (
+        SubscriptionPayment.objects.filter(
+            tenant_id=tenant_id, status="PENDING"
+        ).exists()
+    ):
+        status = "pending_approval"
 
     # A self-signup waits for Apex before anyone can log in. It has no active
     # paid year and no trial, so without a setup submission in the console's

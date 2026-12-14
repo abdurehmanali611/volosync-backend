@@ -28,6 +28,10 @@ class SalesAgentSerializer(serializers.ModelSerializer):
         ]
 
     def get_assigned_count(self, obj):
+        # The list view annotates this so a team is one query, not one each.
+        annotated = getattr(obj, "approved_assignments", None)
+        if annotated is not None:
+            return annotated
         return obj.assignments.filter(request__status="APPROVED").count()
 
 
@@ -117,14 +121,28 @@ class SalesSettlementSerializer(serializers.ModelSerializer):
         price = assignment.unit_sales_at_assignment + assignment.changing_amount
         return str(price.quantize(Decimal("0.01")))
 
+    def _approvals_for(self, obj):
+        """Latest decision per (settlement, step), read once for a whole list.
+
+        With ``many=True`` this one serializer renders every row, so asking per
+        row would cost two queries (plus one per approver) for each of them.
+        """
+        cache = getattr(self, "_approval_cache", None)
+        if cache is None or obj.pk not in cache[0]:
+            rows = self.parent.instance if self.parent is not None else [obj]
+            ids = {row.pk for row in rows}
+            latest = {}
+            for approval in (
+                Approval.objects.filter(entity_type="SETTLEMENT", entity_id__in=ids)
+                .select_related("actor")
+                .order_by("-decided_at")
+            ):
+                latest.setdefault((approval.entity_id, approval.step), approval)
+            cache = self._approval_cache = (ids, latest)
+        return cache[1]
+
     def _approval_stamp(self, obj, step):
-        row = (
-            Approval.objects.filter(
-                entity_type="SETTLEMENT", entity_id=obj.pk, step=step
-            )
-            .order_by("-decided_at")
-            .first()
-        )
+        row = self._approvals_for(obj).get((obj.pk, step))
         if not row:
             return None
         actor = row.actor

@@ -21,6 +21,11 @@ class Approval(models.Model):
 
     class Meta:
         ordering = ["-decided_at"]
+        indexes = [
+            models.Index(
+                fields=["entity_type", "entity_id"], name="approval_entity_idx"
+            )
+        ]
 
     def __str__(self):
         return f"{self.entity_type}#{self.entity_id} {self.step} {self.decision}"

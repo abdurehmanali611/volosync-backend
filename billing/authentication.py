@@ -15,6 +15,8 @@ subscription is in the portal state.
 from rest_framework.exceptions import PermissionDenied
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
+from user.models import Profile
+
 from .access import tenant_access
 
 #: Paths the payment portal must be able to call while access is restricted.
@@ -23,6 +25,14 @@ PORTAL_PATH_PREFIXES = (
     "/api/tenants/me/",
     "/api/user/me/",
 )
+
+
+def _preload_profile(user):
+    """Fetch profile and tenant together; nearly every view reads both."""
+    profile = Profile.objects.select_related("tenant").filter(user_id=user.pk).first()
+    type(user).profile.related.set_cached_value(user, profile)
+    if profile:
+        profile.user = user
 
 
 class SubscriptionAwareJWTAuthentication(JWTAuthentication):
@@ -34,6 +44,7 @@ class SubscriptionAwareJWTAuthentication(JWTAuthentication):
             return None
 
         user, _token = result
+        _preload_profile(user)
         path = request.path or ""
         if path.startswith(PORTAL_PATH_PREFIXES):
             return result

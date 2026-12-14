@@ -311,7 +311,11 @@ class RegistrationListCreateView(APIView):
     @require_roles("STORE", "FINANCE", "MANAGER", "OWNER")
     def get(self, request):
         tenant = tenant_of(request.user)
-        qs = RegistrationRequest.objects.filter(tenant=tenant).prefetch_related("lines")
+        qs = (
+            RegistrationRequest.objects.filter(tenant=tenant)
+            .select_related("created_by")
+            .prefetch_related("lines")
+        )
         if request.query_params.get("queue") == "1":
             role = acting_role(request.user)
             wanted = {
@@ -437,8 +441,10 @@ class StockOutListCreateView(APIView):
                 {"errors": {"message": "Sales role is disabled for this tenant."}},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        qs = StockOutRequest.objects.filter(tenant=tenant).prefetch_related(
-            "assignments__lot__item", "assignments__sales_agent"
+        qs = (
+            StockOutRequest.objects.filter(tenant=tenant)
+            .select_related("created_by")
+            .prefetch_related("assignments__lot__item", "assignments__sales_agent")
         )
         # Sales only ever sees approved documents. The shared Sales login sees
         # the whole agent team; a legacy per-agent login sees its own lines.
@@ -638,8 +644,10 @@ class PromotionListCreateView(APIView):
 
     def get(self, request):
         tenant = tenant_of(request.user)
-        qs = PromotionRequest.objects.filter(tenant=tenant).prefetch_related(
-            "lines__lot__item"
+        qs = (
+            PromotionRequest.objects.filter(tenant=tenant)
+            .select_related("created_by")
+            .prefetch_related("lines__lot__item")
         )
         date_from = request.query_params.get("from")
         date_to = request.query_params.get("to")

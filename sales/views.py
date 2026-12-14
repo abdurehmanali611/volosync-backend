@@ -1,7 +1,7 @@
 from datetime import datetime, time, timedelta
 from decimal import Decimal
 
-from django.db.models import Case, IntegerField, Sum, Value, When
+from django.db.models import Case, Count, IntegerField, Q, Sum, Value, When
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import AllowAny
@@ -96,7 +96,16 @@ def visible_agent_ids(user):
 class SalesAgentListCreateView(APIView):
     def get(self, request):
         tenant = tenant_of(request.user)
-        agents = SalesAgent.objects.filter(tenant=tenant)
+        agents = (
+            SalesAgent.objects.filter(tenant=tenant)
+            .annotate(
+                approved_assignments=Count(
+                    "assignments", filter=Q(assignments__request__status="APPROVED")
+                )
+            )
+            # Grouped queries drop Meta.ordering, so it is restated here.
+            .order_by("first_name", "last_name")
+        )
         access_profile = sales_access_profile(tenant)
         return Response(
             {

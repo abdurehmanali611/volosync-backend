@@ -66,7 +66,9 @@ class Asset(models.Model):
 
     @property
     def assignee_name(self):
-        current = self.assignments.filter(is_active=True).first()
+        # Read through all() so a prefetched list is reused instead of
+        # querying once per asset.
+        current = next((row for row in self.assignments.all() if row.is_active), None)
         return current.assignee_name if current else ""
 
 

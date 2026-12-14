@@ -31,6 +31,7 @@ INSTALLED_APPS = [
     "inventory",
     "sales",
     "assets",
+    "expenses",
     "hr",
 ]
 
@@ -77,6 +78,11 @@ DATABASES = {
             "HOST": config("DB_HOST", default="127.0.0.1"),
             "PORT": config("DB_PORT", default="3306"),
             "OPTIONS": {"init_command": "SET sql_mode='STRICT_TRANS_TABLES'"},
+            # Reuse the connection between requests: a fresh TLS handshake to
+            # the hosted database costs more than most queries. Set 0 to turn
+            # off if the database runs short of connections.
+            "CONN_MAX_AGE": config("DB_CONN_MAX_AGE", cast=int, default=60),
+            "CONN_HEALTH_CHECKS": True,
         }
     }
 
