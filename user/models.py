@@ -32,6 +32,44 @@ class Profile(models.Model):
         return f"{self.user.username} ({self.role})"
 
 
+def create_profile(user, tenant, role, phone=""):
+    """Insert a Profile row that also satisfies the console's extra columns.
+
+    The shared ``user_profile`` table carries NOT NULL ``login_disabled*``
+    columns (owned by the Apex console) that this model does not mirror and
+    that have no database default, so ``Profile.objects.create`` fails with a
+    500 on the hosted database. A raw INSERT fills them in when they exist.
+    """
+    from django.db import connection
+    from django.utils import timezone
+
+    table = Profile._meta.db_table
+    with connection.cursor() as cursor:
+        existing = {
+            column.name
+            for column in connection.introspection.get_table_description(cursor, table)
+        }
+        columns = {
+            "user_id": user.pk,
+            "tenant_id": getattr(tenant, "pk", tenant),
+            "role": role,
+            "phone": phone,
+            "must_change_password": False,
+            "access_password_used": False,
+            "created_at": timezone.now(),
+            "login_disabled": False,
+            "login_disabled_reason": "",
+        }
+        columns = {name: value for name, value in columns.items() if name in existing}
+        quoted = ", ".join(connection.ops.quote_name(name) for name in columns)
+        marks = ", ".join(["%s"] * len(columns))
+        cursor.execute(
+            f"INSERT INTO {connection.ops.quote_name(table)} ({quoted}) VALUES ({marks})",
+            list(columns.values()),
+        )
+    return Profile.objects.get(user=user)
+
+
 class NoticeAck(models.Model):
     """Per-user read watermark for a synthesised bell notification.
 

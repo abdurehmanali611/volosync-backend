@@ -128,8 +128,8 @@ class BranchCreateView(APIView):
                 first_name=request.data.get("manager_first_name", "Branch"),
                 last_name=request.data.get("manager_last_name", "Manager"),
             )
-            from user.models import Profile
+            from user.models import create_profile
 
-            Profile.objects.create(user=user, tenant=branch, role="MANAGER")
+            create_profile(user, branch, "MANAGER")
 
         return Response({"data": TenantSerializer(branch).data}, status=201)

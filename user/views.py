@@ -7,7 +7,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView
 
-from .models import NoticeAck
+from .models import NoticeAck, create_profile
 from .serializers import CustomTokenObtainPairSerializer, UserSerializer
 
 User = get_user_model()
@@ -112,7 +112,7 @@ class StaffAccessView(APIView):
 
         if role not in MANAGEABLE_ROLES:
             return Response(
-                {"errors": {"message": f"Role must be one of: {''.join(MANAGEABLE_ROLES)}."}},
+                {"errors": {"message": f"Role must be one of: {', '.join(MANAGEABLE_ROLES)}."}},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         # A switched-off Sales role has no credential to hand out; the role is
@@ -181,13 +181,16 @@ class StaffAccessView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        user = User.objects.create_user(
-            username=username,
-            password=password,
-            email=(request.data.get("email") or "").strip(),
-        )
-        Profile.objects.create(user=user, tenant=tenant, role=role, phone=phone)
-        return Response({"data": staff_row(user.profile)}, status=status.HTTP_201_CREATED)
+        # Atomic so a failed profile never leaves a username taken by an
+        # account nobody can use.
+        with transaction.atomic():
+            user = User.objects.create_user(
+                username=username,
+                password=password,
+                email=(request.data.get("email") or "").strip(),
+            )
+            profile = create_profile(user, tenant, role, phone)
+        return Response({"data": staff_row(profile)}, status=status.HTTP_201_CREATED)
 
 
 class StaffAccessDetailView(APIView):
