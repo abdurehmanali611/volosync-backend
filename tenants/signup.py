@@ -205,3 +205,40 @@ def signup_awaiting_approval(tenant_id) -> bool:
     signup still gates the login.
     """
     return latest_setup_payment(tenant_id) is not None
+
+
+class CrystalName(models.Model):
+    """Read-only mirror of the console's approved item names."""
+
+    id = models.BigAutoField(primary_key=True)
+    name = models.CharField(max_length=255)
+    created_at = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "tenants_crystalname"
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class CrystalNameProposal(models.Model):
+    """Names a store typed that are not crystal names yet.
+
+    The tenant app only appends rows; the console approves or merges them.
+    """
+
+    id = models.BigAutoField(primary_key=True)
+    name = models.CharField(max_length=255)
+    tenant_name = models.CharField(max_length=255, blank=True)
+    times_used = models.PositiveIntegerField(default=1)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "tenants_crystalnameproposal"
+        ordering = ["created_at", "id"]
+
+    def __str__(self):
+        return self.name

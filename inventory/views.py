@@ -62,7 +62,58 @@ def tenant_of(user):
     return agent.tenant if agent else None
 
 
+def propose_crystal_names(tenant, names):
+    """Queue item names that are not crystal names for the console to decide.
+
+    Best effort: a proposal problem must never block a registration.
+    """
+    from django.db import IntegrityError, transaction
+    from tenants.signup import CrystalName, CrystalNameProposal
+
+    seen = set()
+    try:
+        with transaction.atomic():
+            for raw in names:
+                name = " ".join(str(raw or "").split())
+                if not name or name.lower() in seen:
+                    continue
+                seen.add(name.lower())
+                if CrystalName.objects.filter(name__iexact=name).exists():
+                    continue
+                proposal = CrystalNameProposal.objects.filter(name__iexact=name).first()
+                if proposal:
+                    CrystalNameProposal.objects.filter(pk=proposal.pk).update(
+                        times_used=proposal.times_used + 1
+                    )
+                    continue
+                try:
+                    with transaction.atomic():
+                        CrystalNameProposal.objects.create(
+                            name=name[:255], tenant_name=(tenant.name or "")[:255]
+                        )
+                except IntegrityError:
+                    pass
+    except Exception:  # noqa: BLE001 - e.g. console tables not migrated yet
+        pass
+
+
+class CrystalNameListView(APIView):
+    """Every tenant role may read the approved names for the item combobox."""
+
+    def get(self, request):
+        from tenants.signup import CrystalName
+
+        try:
+            names = list(
+                CrystalName.objects.order_by("name").values_list("name", flat=True)
+            )
+        except Exception:  # noqa: BLE001 - console tables not migrated yet
+            names = []
+        return Response({"data": names})
+
+
 def _create_registration_lines(doc, tenant, lines):
+    propose_crystal_names(tenant, (line.get("item_name") for line in lines))
     for line_data in lines:
         RegistrationLine.objects.create(
             request=doc,

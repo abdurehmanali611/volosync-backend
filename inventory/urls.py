@@ -2,6 +2,7 @@ from django.urls import path
 
 from .views import (
     AgentOptionsView,
+    CrystalNameListView,
     DashboardView,
     LotImageUploadView,
     InventorySummaryView,
@@ -22,6 +23,7 @@ from .views import (
 
 urlpatterns = [
     path("dashboard/", DashboardView.as_view()),
+    path("crystal-names/", CrystalNameListView.as_view()),
     path("lots/", LotListView.as_view()),
     path("uploads/", LotImageUploadView.as_view()),
     path("lots/<int:pk>/", LotDetailView.as_view()),
