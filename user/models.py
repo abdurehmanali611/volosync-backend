@@ -32,6 +32,24 @@ class Profile(models.Model):
         return f"{self.user.username} ({self.role})"
 
 
+def orphan_users():
+    """Login users no staff account points at any more.
+
+    Deleting a tenant (or a half-failed delete) removes the profile but leaves
+    the User row behind, which keeps the username "taken" forever. Superusers,
+    staff, and users that still carry a profile or a legacy sales-agent record
+    are never orphans.
+    """
+    from django.contrib.auth import get_user_model
+
+    return get_user_model().objects.filter(
+        profile__isnull=True,
+        sales_agent__isnull=True,
+        is_superuser=False,
+        is_staff=False,
+    )
+
+
 def create_profile(user, tenant, role, phone=""):
     """Insert a Profile row that also satisfies the console's extra columns.
 

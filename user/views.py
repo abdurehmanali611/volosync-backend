@@ -7,7 +7,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView
 
-from .models import NoticeAck, create_profile
+from .models import NoticeAck, create_profile, orphan_users
 from .serializers import CustomTokenObtainPairSerializer, UserSerializer
 
 User = get_user_model()
@@ -73,6 +73,29 @@ def staff_row(profile):
         "last_login": profile.user.last_login,
         "created_at": profile.created_at,
     }
+
+
+def purge_staff_account(profile):
+    """Remove a staff login completely so its username can be created again.
+
+    Besides the user (which takes the profile, tokens and acknowledgements with
+    it) this clears what would otherwise block the delete or linger behind it:
+    Apex chat rows that point at the user without a cascade, and, for the
+    shared Sales login, the tenant's sales agent records that belong to it.
+    """
+    from apexchat.models import ApexChatMessage, ApexChatThread
+
+    user = profile.user
+    with transaction.atomic():
+        ApexChatThread.objects.filter(opened_by=user).update(opened_by=None)
+        ApexChatThread.objects.filter(closed_by=user).update(closed_by=None)
+        ApexChatMessage.objects.filter(actor=user).update(actor=None)
+        if profile.role == "SALES":
+            from sales.models import SalesAgent
+
+            # Their stock assignments keep the stock and just lose the agent.
+            SalesAgent.objects.filter(tenant_id=profile.tenant_id).delete()
+        user.delete()
 
 
 class StaffAccessView(APIView):
@@ -164,6 +187,8 @@ class StaffAccessView(APIView):
                 {"errors": {"message": "Use a password of at least 6 characters."}},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        # A leftover login from a deleted account must not block the name.
+        orphan_users().filter(username__iexact=username).delete()
         if User.objects.filter(username__iexact=username).exists():
             return Response(
                 {"errors": {"message": "That username is already taken."}},
@@ -231,7 +256,7 @@ class StaffAccessDetailView(APIView):
         if profile is None:
             return Response({"errors": {"message": "Not found."}}, status=404)
         username = profile.user.username
-        profile.user.delete()
+        purge_staff_account(profile)
         return Response({"data": {"id": pk, "username": username, "deleted": True}})
 
 

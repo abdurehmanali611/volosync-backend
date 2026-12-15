@@ -18,6 +18,7 @@ from decimal import InvalidOperation
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
 from django.utils import timezone
+from user.models import orphan_users
 from rest_framework import status as http_status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -155,9 +156,10 @@ class SignupView(APIView):
             return _denied(error)
         channel, reference = fees["channel"], fees["reference"]
 
-        if User.objects.filter(username__iexact=username).exists() or (
-            SalesAgent.objects.filter(login_username__iexact=username).exists()
-        ):
+        # Leftover logins of deleted accounts (and the stale sales-agent
+        # records that named them) must not keep a username taken.
+        orphan_users().filter(username__iexact=username).delete()
+        if User.objects.filter(username__iexact=username).exists():
             return _denied("That username is already taken.")
         if Tenant.objects.filter(tin__iexact=tin).exists():
             return _denied("That TIN is already registered.")

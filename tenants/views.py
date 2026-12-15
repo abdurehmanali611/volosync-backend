@@ -118,7 +118,10 @@ class BranchCreateView(APIView):
         username = (request.data.get("username") or "").strip()
         password = request.data.get("password") or ""
         if username and password:
-            if User.objects.filter(username=username).exists():
+            from user.models import orphan_users
+
+            orphan_users().filter(username__iexact=username).delete()
+            if User.objects.filter(username__iexact=username).exists():
                 return Response(
                     {"errors": {"message": "That username is taken."}}, status=400
                 )
