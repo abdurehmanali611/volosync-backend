@@ -78,10 +78,12 @@ DATABASES = {
             "HOST": config("DB_HOST", default="127.0.0.1"),
             "PORT": config("DB_PORT", default="3306"),
             "OPTIONS": {"init_command": "SET sql_mode='STRICT_TRANS_TABLES'"},
-            # Reuse the connection between requests: a fresh TLS handshake to
-            # the hosted database costs more than most queries. Set 0 to turn
-            # off if the database runs short of connections.
-            "CONN_MAX_AGE": config("DB_CONN_MAX_AGE", cast=int, default=60),
+            # 0 closes the connection after every request. Keep it at 0 on
+            # Vercel: each serverless instance would otherwise hold its own
+            # connection open and exhaust the hosted database's connection
+            # limit, which turns almost every request into a 500. Raise it
+            # (DB_CONN_MAX_AGE) only on a single long-lived server.
+            "CONN_MAX_AGE": config("DB_CONN_MAX_AGE", cast=int, default=0),
             "CONN_HEALTH_CHECKS": True,
         }
     }
