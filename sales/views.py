@@ -1,6 +1,7 @@
 from datetime import datetime, time, timedelta
 from decimal import Decimal
 
+from django.db import transaction
 from django.db.models import Case, Count, IntegerField, Q, Sum, Value, When
 from django.utils import timezone
 from rest_framework import status
@@ -147,6 +148,86 @@ class SalesAgentListCreateView(APIView):
             {"data": SalesAgentSerializer(agent).data},
             status=201,
         )
+
+
+class SalesAgentDetailView(APIView):
+    """The manager corrects or removes one agent of their own tenant."""
+
+    def _agent(self, request, pk):
+        tenant = tenant_of(request.user)
+        if not tenant:
+            return None
+        return SalesAgent.objects.filter(tenant=tenant, pk=pk).first()
+
+    @require_roles("MANAGER")
+    def patch(self, request, pk):
+        agent = self._agent(request, pk)
+        if agent is None:
+            return _agent_error("That agent no longer exists.", 404)
+        data = request.data
+        changed = []
+        for field, label, limit in (
+            ("first_name", "First name", 80),
+            ("last_name", "Last name", 80),
+            ("phone", "Phone number", 40),
+        ):
+            if field not in data:
+                continue
+            value = str(data.get(field) or "").strip()
+            if field == "first_name" and not value:
+                return _agent_error("First name is required.")
+            if len(value) > limit:
+                return _agent_error(f"{label} is longer than {limit} characters.")
+            setattr(agent, field, value)
+            changed.append(field)
+        if "sex" in data:
+            sex = str(data.get("sex") or "")
+            if sex not in ("", "M", "F"):
+                return _agent_error("Gender must be male or female.")
+            agent.sex = sex
+            changed.append("sex")
+        if "years_experience" in data:
+            try:
+                years = int(data.get("years_experience") or 0)
+            except (TypeError, ValueError):
+                return _agent_error("Years of experience must be a whole number.")
+            if not 0 <= years <= 80:
+                return _agent_error("Years of experience must be between 0 and 80.")
+            agent.years_experience = years
+            changed.append("years_experience")
+        if changed:
+            agent.save(update_fields=changed)
+        return Response({"data": SalesAgentSerializer(agent).data})
+
+    @require_roles("MANAGER")
+    def delete(self, request, pk):
+        agent = self._agent(request, pk)
+        if agent is None:
+            return _agent_error("That agent no longer exists.", 404)
+        # Stock still out with the agent has no one to settle it once they are
+        # gone, so it has to be settled (or rejected) first.
+        open_stock = (
+            agent.assignments.filter(settlement__isnull=True)
+            .exclude(request__status="REJECTED")
+            .count()
+        )
+        if open_stock:
+            noun = "assignment" if open_stock == 1 else "assignments"
+            return _agent_error(
+                f"{agent.full_name} still has {open_stock} unsettled stock {noun}. "
+                "Settle or reject them before deleting."
+            )
+        with transaction.atomic():
+            login = agent.user
+            agent.delete()
+            # A legacy agent's own login goes too, unless it is also staff.
+            if login and not hasattr(login, "profile"):
+                login.delete()
+        return Response({"data": {"id": pk, "deleted": True}})
+
+
+def _agent_error(message, code=status.HTTP_400_BAD_REQUEST):
+    return Response({"errors": {"message": message}}, status=code)
 
 
 class SalesAgentLoginView(APIView):
