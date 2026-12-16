@@ -93,8 +93,12 @@ def purge_staff_account(profile):
         if profile.role == "SALES":
             from sales.models import SalesAgent
 
+            # Only agents registered under this login go with it; agents added
+            # while the Sales portal was off stay for stock-outs and Finance.
             # Their stock assignments keep the stock and just lose the agent.
-            SalesAgent.objects.filter(tenant_id=profile.tenant_id).delete()
+            SalesAgent.objects.filter(
+                tenant_id=profile.tenant_id, login_username__iexact=user.username
+            ).delete()
         user.delete()
 
 

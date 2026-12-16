@@ -117,28 +117,26 @@ class SalesAgentListCreateView(APIView):
     @require_roles("MANAGER")
     def post(self, request):
         tenant = tenant_of(request.user)
-        if not tenant or not tenant.sales_role_enabled:
+        if not tenant:
             return Response(
-                {"errors": {"message": "Sales is switched off for this tenant."}},
+                {"errors": {"message": "This account is not linked to a business."}},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         data = request.data
-        access_profile = sales_access_profile(tenant)
-        if not access_profile:
+        if not str(data.get("first_name", "")).strip():
             return Response(
-                {
-                    "errors": {
-                        "message": "Create the Sales account in Access first — agents belong to that shared login."
-                    }
-                },
+                {"errors": {"message": "First name is required."}},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-
-        # Agents are records on the tenant's shared Sales login: they take no
-        # individual credentials, so there is no per-agent user or password.
+        # Agents are plain records: they take no credentials. When the tenant
+        # has the Sales portal, they sit under its shared Sales login; without
+        # it they are still valid for stock-outs and Finance sales approval.
+        access_profile = (
+            sales_access_profile(tenant) if tenant.sales_role_enabled else None
+        )
         agent = SalesAgent.objects.create(
             tenant=tenant,
-            login_username=access_profile.user.username,
+            login_username=access_profile.user.username if access_profile else "",
             first_name=data.get("first_name", ""),
             last_name=data.get("last_name", ""),
             phone=data.get("phone", ""),
