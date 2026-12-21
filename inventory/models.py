@@ -20,14 +20,27 @@ STATUS_CHOICES = (
 
 
 def next_voucher(model, tenant, prefix):
+    """Return the next voucher number for this document type.
+
+    ``voucher_number`` is unique across the whole table, not per tenant, so the
+    sequence must consider every existing row. Numbering per tenant collides as
+    soon as a second wholesaler saves a registration, and that IntegrityError
+    is what the store portal sees as HTTP 500.
+
+    ``tenant`` is kept so callers stay unchanged. Deleted vouchers leave gaps,
+    so the next value is highest + 1 rather than count() + 1.
+    """
     year = timezone.now().year
     stem = f"{prefix}-{year}-"
-    numbers = model.objects.filter(
-        tenant=tenant, voucher_number__startswith=stem
-    ).values_list("voucher_number", flat=True)
-    # Deleted vouchers leave gaps, so count() can collide with an existing row.
+    numbers = model.objects.filter(voucher_number__startswith=stem).values_list(
+        "voucher_number", flat=True
+    )
     highest = max(
-        (int(tail) for tail in (number[len(stem):] for number in numbers) if tail.isdigit()),
+        (
+            int(tail)
+            for tail in (number[len(stem) :] for number in numbers)
+            if tail.isdigit()
+        ),
         default=0,
     )
     return f"{stem}{highest + 1:06d}"
