@@ -26,6 +26,17 @@ class Profile(models.Model):
     # db_default keeps the shared table writable from the admin console,
     # whose ORM does not know about this volosync-only flag.
     access_password_used = models.BooleanField(default=False, db_default=False)
+    # Apex console can switch one staff login off without touching the tenant.
+    login_disabled = models.BooleanField(default=False)
+    login_disabled_reason = models.CharField(max_length=255, blank=True)
+    login_disabled_at = models.DateTimeField(null=True, blank=True)
+    login_disabled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="staff_logins_disabled",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):

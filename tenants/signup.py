@@ -1,106 +1,17 @@
-"""Self-signup support: unmanaged mirrors of the console-owned tables.
+"""Self-signup helpers for the unified backend.
 
-The Apex console (volosync-admin) owns the DDL for the pricing catalog, the
-platform sales agents and the setup-payment queue. The tenant app only reads
-the catalog and agents, and appends PENDING rows to the setup queue — the
-console decides every payment.
+Pricing, platform sales agents, setup payments and crystal names live on
+``tenants.models`` with the rest of the console schema. This module keeps the
+quote/status helpers the signup views already call.
 """
 
-from decimal import Decimal
-
-from django.db import models
-
-
-class PlatformSalesAgent(models.Model):
-    """Mirror of the console's field sales team for the signup combobox."""
-
-    id = models.BigAutoField(primary_key=True)
-    name = models.CharField(max_length=120)
-    phone = models.CharField(max_length=40, blank=True)
-    email = models.EmailField(blank=True)
-    city = models.CharField(max_length=120, blank=True)
-    sex = models.CharField(max_length=10, blank=True)
-    active = models.BooleanField(default=True)
-    notes = models.TextField(blank=True)
-    created_at = models.DateTimeField()
-
-    class Meta:
-        managed = False
-        db_table = "tenants_platformsalesagent"
-
-    def __str__(self):
-        return self.name
-
-
-class PricingPlan(models.Model):
-    """Read-only mirror of the console's pricing catalog.
-
-    Yearly only. The default active plan drives the fees a signup is quoted
-    and charged — resolved server-side, never from the browser.
-    """
-
-    id = models.BigAutoField(primary_key=True)
-    name = models.CharField(max_length=100)
-    setup_fee = models.DecimalField(
-        max_digits=14, decimal_places=2, default=Decimal("0.00")
-    )
-    yearly_base_fee = models.DecimalField(
-        max_digits=14, decimal_places=2, default=Decimal("0.00")
-    )
-    inventory_yearly_fee = models.DecimalField(
-        max_digits=14, decimal_places=2, default=Decimal("0.00")
-    )
-    hr_yearly_fee = models.DecimalField(
-        max_digits=14, decimal_places=2, default=Decimal("0.00")
-    )
-    sales_role_yearly_fee = models.DecimalField(
-        max_digits=14, decimal_places=2, default=Decimal("0.00")
-    )
-    description = models.CharField(max_length=255, blank=True)
-    sort_order = models.PositiveIntegerField(default=0)
-    is_default = models.BooleanField(default=False)
-    active = models.BooleanField(default=True)
-    created_at = models.DateTimeField()
-
-    class Meta:
-        managed = False
-        db_table = "tenants_pricingplan"
-
-    def __str__(self):
-        return self.name
-
-
-class SetupPayment(models.Model):
-    """Mirror of the console's onboarding (setup) fee queue.
-
-    The signup appends PENDING rows; only the console decides them. Approval
-    activates the tenant — the console stamps the paid year on the tenant row.
-    """
-
-    STATUS = (("PENDING", "Pending"), ("APPROVED", "Approved"), ("REJECTED", "Rejected"))
-
-    id = models.BigAutoField(primary_key=True)
-    tenant_id = models.IntegerField()
-    amount = models.DecimalField(
-        max_digits=14, decimal_places=2, default=Decimal("0.00")
-    )
-    transaction_ref = models.CharField(max_length=60, blank=True)
-    channel = models.CharField(max_length=40, blank=True)
-    status = models.CharField(max_length=20, default="PENDING")
-    note = models.CharField(max_length=255, blank=True)
-    submitted_by_id = models.IntegerField(null=True, blank=True)
-    submitted_at = models.DateTimeField(null=True, blank=True)
-    decided_by_id = models.IntegerField(null=True, blank=True)
-    decided_at = models.DateTimeField(null=True, blank=True)
-    decision_note = models.CharField(max_length=255, blank=True)
-    created_at = models.DateTimeField()
-
-    class Meta:
-        managed = False
-        db_table = "tenants_setuppayment"
-
-    def __str__(self):
-        return f"{self.tenant_id} · setup {self.amount}"
+from .models import (  # noqa: F401 — re-exported for existing signup imports
+    CrystalName,
+    CrystalNameProposal,
+    PlatformSalesAgent,
+    PricingPlan,
+    SetupPayment,
+)
 
 
 def default_pricing_plan():
@@ -205,40 +116,3 @@ def signup_awaiting_approval(tenant_id) -> bool:
     signup still gates the login.
     """
     return latest_setup_payment(tenant_id) is not None
-
-
-class CrystalName(models.Model):
-    """Read-only mirror of the console's approved item names."""
-
-    id = models.BigAutoField(primary_key=True)
-    name = models.CharField(max_length=255)
-    created_at = models.DateTimeField()
-
-    class Meta:
-        managed = False
-        db_table = "tenants_crystalname"
-        ordering = ["name"]
-
-    def __str__(self):
-        return self.name
-
-
-class CrystalNameProposal(models.Model):
-    """Names a store typed that are not crystal names yet.
-
-    The tenant app only appends rows; the console approves or merges them.
-    """
-
-    id = models.BigAutoField(primary_key=True)
-    name = models.CharField(max_length=255)
-    tenant_name = models.CharField(max_length=255, blank=True)
-    times_used = models.PositiveIntegerField(default=1)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        managed = False
-        db_table = "tenants_crystalnameproposal"
-        ordering = ["created_at", "id"]
-
-    def __str__(self):
-        return self.name

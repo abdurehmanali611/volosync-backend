@@ -11,6 +11,7 @@ from billing.access import tenant_access
 from sales.models import SalesAgent
 
 from .models import LoginAttempt, Profile
+from .platform import is_platform_admin
 
 # R2 guardrails: five consecutive failures inside fifteen minutes lock the
 # username out for fifteen minutes; a successful login clears the counter.
@@ -59,10 +60,15 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
     @classmethod
     def get_token(cls, user):
         token = super().get_token(user)
-        profile = getattr(user, "profile", None)
-        token["role"] = profile.role if profile else ""
-        token["tenant_id"] = profile.tenant_id if profile else None
-        token["tenant_name"] = profile.tenant.name if profile and profile.tenant else ""
+        if is_platform_admin(user):
+            token["role"] = "APEX"
+            token["tenant_id"] = None
+            token["tenant_name"] = ""
+        else:
+            profile = getattr(user, "profile", None)
+            token["role"] = profile.role if profile else ""
+            token["tenant_id"] = profile.tenant_id if profile else None
+            token["tenant_name"] = profile.tenant.name if profile and profile.tenant else ""
         token["name"] = user.get_full_name() or user.username
         return token
 
@@ -79,6 +85,13 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         self.user = authenticate(username=username, password=password)
         if self.user is not None and self.user.is_active:
             profile = getattr(self.user, "profile", None)
+            if profile is not None and profile.login_disabled:
+                LoginAttempt.objects.create(
+                    username=username, ip=ip, success=False, kind="STAFF"
+                )
+                raise AuthenticationFailed(
+                    detail="This login is switched off. Contact Apex."
+                )
             # A switched-off Sales role means no Sales login at all — staff or
             # agent. Keep the tenant flag check here as well as on the agent path.
             if profile is not None and profile.role == "SALES":
@@ -193,14 +206,19 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         refresh = self.get_token(self.user)
         data = {"refresh": str(refresh), "access": str(refresh.access_token)}
         profile = getattr(self.user, "profile", None)
+        platform = is_platform_admin(self.user)
         data["user"] = {
             "id": self.user.id,
             "username": self.user.username,
             "name": self.user.get_full_name() or self.user.username,
-            "role": profile.role if profile else "",
-            "tenant": profile.tenant.name if profile and profile.tenant else "",
-            "tenant_id": profile.tenant_id if profile else None,
-            "must_change_password": profile.must_change_password if profile else False,
+            "role": "APEX" if platform else (profile.role if profile else ""),
+            "tenant": None
+            if platform
+            else (profile.tenant.name if profile and profile.tenant else ""),
+            "tenant_id": None if platform else (profile.tenant_id if profile else None),
+            "must_change_password": False
+            if platform
+            else (profile.must_change_password if profile else False),
         }
         # An ended subscription still hands the manager a token, but only for
         # the payment portal; every other role was denied above.
@@ -211,9 +229,21 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
 
 
 class UserSerializer(serializers.ModelSerializer):
-    role = serializers.CharField(source="profile.role", read_only=True)
-    tenant = serializers.CharField(source="profile.tenant.name", read_only=True)
+    role = serializers.SerializerMethodField()
+    tenant = serializers.SerializerMethodField()
 
     class Meta:
         model = User
         fields = ["id", "username", "first_name", "last_name", "email", "role", "tenant"]
+
+    def get_role(self, obj):
+        if is_platform_admin(obj):
+            return "APEX"
+        profile = getattr(obj, "profile", None)
+        return profile.role if profile else ""
+
+    def get_tenant(self, obj):
+        if is_platform_admin(obj):
+            return None
+        profile = getattr(obj, "profile", None)
+        return profile.tenant.name if profile and profile.tenant else ""
