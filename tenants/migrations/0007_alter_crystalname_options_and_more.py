@@ -5,8 +5,36 @@ from decimal import Decimal
 from django.conf import settings
 from django.db import migrations, models
 
+# 0005 and 0006 registered these as unmanaged mirrors of the old shared
+# database, so a fresh database never created the tables. Create them here
+# before the tenant sales-agent foreign key is added.
+MIRROR_MODELS = (
+    "PlatformSalesAgent",
+    "PricingPlan",
+    "SetupPayment",
+    "CrystalName",
+    "CrystalNameProposal",
+)
+
+
+def create_missing_mirror_tables(apps, schema_editor):
+    existing = set(schema_editor.connection.introspection.table_names())
+    for name in MIRROR_MODELS:
+        model = apps.get_model("tenants", name)
+        if model._meta.db_table in existing:
+            continue
+        model._meta.managed = True
+        try:
+            schema_editor.create_model(model)
+        finally:
+            model._meta.managed = False
+
 
 class Migration(migrations.Migration):
+
+    # Creating the missing tables happens inside RunPython, and MySQL cannot
+    # roll that DDL back if Django wraps the operation in a transaction.
+    atomic = False
 
     dependencies = [
         ('tenants', '0006_crystalname_mirrors'),
@@ -14,313 +42,309 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.SeparateDatabaseAndState(
-            database_operations=[],
-            state_operations=[
-            migrations.AlterModelOptions(
-                name='crystalname',
-                options={'ordering': ['name']},
-            ),
-            migrations.AlterModelOptions(
-                name='crystalnameproposal',
-                options={'ordering': ['created_at', 'id']},
-            ),
-            migrations.AlterModelOptions(
-                name='platformsalesagent',
-                options={'ordering': ['name']},
-            ),
-            migrations.AlterModelOptions(
-                name='pricingplan',
-                options={'ordering': ['-is_default', 'sort_order', 'name']},
-            ),
-            migrations.AlterModelOptions(
-                name='setuppayment',
-                options={'ordering': ['-created_at']},
-            ),
-            migrations.AddField(
-                model_name='tenant',
-                name='account_status',
-                field=models.CharField(choices=[('ACTIVE', 'Active'), ('SUSPENDED', 'Suspended'), ('BANNED', 'Banned'), ('DELETED', 'Deleted')], default='ACTIVE', max_length=20),
-            ),
-            migrations.AddField(
-                model_name='tenant',
-                name='annual_fee',
-                field=models.DecimalField(decimal_places=2, default=Decimal('0.00'), max_digits=14),
-            ),
-            migrations.AddField(
-                model_name='tenant',
-                name='banned_at',
-                field=models.DateTimeField(blank=True, null=True),
-            ),
-            migrations.AddField(
-                model_name='tenant',
-                name='banned_by',
-                field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='tenants_banned', to=settings.AUTH_USER_MODEL),
-            ),
-            migrations.AddField(
-                model_name='tenant',
-                name='banned_reason',
-                field=models.CharField(blank=True, max_length=255),
-            ),
-            migrations.AddField(
-                model_name='tenant',
-                name='billing_hold',
-                field=models.BooleanField(default=False),
-            ),
-            migrations.AddField(
-                model_name='tenant',
-                name='billing_hold_note',
-                field=models.CharField(blank=True, max_length=255),
-            ),
-            migrations.AddField(
-                model_name='tenant',
-                name='billing_hold_set_at',
-                field=models.DateTimeField(blank=True, null=True),
-            ),
-            migrations.AddField(
-                model_name='tenant',
-                name='deleted_at',
-                field=models.DateTimeField(blank=True, null=True),
-            ),
-            migrations.AddField(
-                model_name='tenant',
-                name='deleted_by',
-                field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='tenants_deleted', to=settings.AUTH_USER_MODEL),
-            ),
-            migrations.AddField(
-                model_name='tenant',
-                name='deleted_reason',
-                field=models.CharField(blank=True, max_length=255),
-            ),
-            migrations.AddField(
-                model_name='tenant',
-                name='fees_manually_set',
-                field=models.BooleanField(default=False),
-            ),
-            migrations.AddField(
-                model_name='tenant',
-                name='free_trial_ends_on',
-                field=models.DateField(blank=True, null=True),
-            ),
-            migrations.AddField(
-                model_name='tenant',
-                name='is_illustration',
-                field=models.BooleanField(default=False),
-            ),
-            migrations.AddField(
-                model_name='tenant',
-                name='sales_agent',
-                field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='tenants', to='tenants.platformsalesagent'),
-            ),
-            migrations.AddField(
-                model_name='tenant',
-                name='setup_fee',
-                field=models.DecimalField(blank=True, decimal_places=2, max_digits=14, null=True),
-            ),
-            migrations.AddField(
-                model_name='tenant',
-                name='subscription_note',
-                field=models.CharField(blank=True, max_length=255),
-            ),
-            migrations.AddField(
-                model_name='tenant',
-                name='suspended_at',
-                field=models.DateTimeField(blank=True, null=True),
-            ),
-            migrations.AddField(
-                model_name='tenant',
-                name='suspended_by',
-                field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='tenants_suspended', to=settings.AUTH_USER_MODEL),
-            ),
-            migrations.AddField(
-                model_name='tenant',
-                name='suspended_reason',
-                field=models.CharField(blank=True, max_length=255),
-            ),
-            migrations.CreateModel(
-                name='AuditLog',
-                fields=[
-                    ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                    ('action', models.CharField(max_length=80)),
-                    ('target_type', models.CharField(blank=True, max_length=40)),
-                    ('target_id', models.CharField(blank=True, max_length=40)),
-                    ('detail', models.CharField(blank=True, max_length=255)),
-                    ('reason', models.TextField(blank=True)),
-                    ('at', models.DateTimeField(auto_now_add=True)),
-                    ('actor', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, to=settings.AUTH_USER_MODEL)),
-                ],
-                options={
-                    'ordering': ['-at'],
-                },
-            ),
-            migrations.CreateModel(
-                name='BranchPaymentRequest',
-                fields=[
-                    ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                    ('transaction_ref', models.CharField(max_length=60)),
-                    ('channel', models.CharField(blank=True, default='OTHER', max_length=20)),
-                    ('years', models.PositiveSmallIntegerField(default=1)),
-                    ('amount', models.DecimalField(decimal_places=2, default=Decimal('0.00'), max_digits=14)),
-                    ('status', models.CharField(choices=[('PENDING', 'Pending'), ('APPROVED', 'Approved'), ('PARTIALLY_APPROVED', 'Partially approved'), ('REJECTED', 'Rejected')], default='PENDING', max_length=20)),
-                    ('note', models.CharField(blank=True, max_length=255)),
-                    ('submitted_at', models.DateTimeField(blank=True, null=True)),
-                    ('decided_at', models.DateTimeField(blank=True, null=True)),
-                    ('decision_note', models.CharField(blank=True, max_length=255)),
-                    ('created_at', models.DateTimeField(auto_now_add=True)),
-                    ('decided_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='branch_payment_decisions', to=settings.AUTH_USER_MODEL)),
-                    ('parent', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='branch_payment_requests', to='tenants.tenant')),
-                    ('submitted_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='branch_payment_submissions', to=settings.AUTH_USER_MODEL)),
-                ],
-                options={
-                    'ordering': ['-created_at', '-id'],
-                },
-            ),
-            migrations.CreateModel(
-                name='BranchPaymentLine',
-                fields=[
-                    ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                    ('amount', models.DecimalField(decimal_places=2, default=Decimal('0.00'), max_digits=14)),
-                    ('years', models.PositiveSmallIntegerField(default=1)),
-                    ('status', models.CharField(choices=[('PENDING', 'Pending'), ('APPROVED', 'Approved'), ('EXCLUDED', 'Excluded'), ('REJECTED', 'Rejected')], default='PENDING', max_length=20)),
-                    ('covers_until', models.DateField()),
-                    ('approved_until', models.DateField(blank=True, null=True)),
-                    ('decision_note', models.CharField(blank=True, max_length=255)),
-                    ('created_at', models.DateTimeField(auto_now_add=True)),
-                    ('tenant', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='branch_payment_lines', to='tenants.tenant')),
-                    ('request', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='lines', to='tenants.branchpaymentrequest')),
-                ],
-                options={
-                    'ordering': ['tenant__name', 'id'],
-                },
-            ),
-            migrations.CreateModel(
-                name='BranchRequest',
-                fields=[
-                    ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                    ('name', models.CharField(max_length=255)),
-                    ('tin', models.CharField(max_length=50)),
-                    ('phone', models.CharField(blank=True, max_length=40)),
-                    ('address', models.CharField(blank=True, max_length=255)),
-                    ('vat_rate', models.DecimalField(decimal_places=2, default=Decimal('15.00'), max_digits=5)),
-                    ('module_inventory', models.BooleanField(default=True)),
-                    ('module_hr', models.BooleanField(default=True)),
-                    ('sales_role_enabled', models.BooleanField(default=False)),
-                    ('make_main', models.BooleanField(default=False)),
-                    ('manager_name', models.CharField(blank=True, max_length=120)),
-                    ('manager_username', models.CharField(blank=True, max_length=150)),
-                    ('manager_password_hash', models.CharField(blank=True, max_length=128)),
-                    ('setup_channel', models.CharField(blank=True, default='OTHER', max_length=20)),
-                    ('setup_transaction_ref', models.CharField(blank=True, max_length=60)),
-                    ('setup_amount', models.DecimalField(decimal_places=2, default=Decimal('0.00'), max_digits=14)),
-                    ('status', models.CharField(choices=[('PENDING', 'Pending'), ('APPROVED', 'Approved'), ('REJECTED', 'Rejected')], default='PENDING', max_length=20)),
-                    ('note', models.CharField(blank=True, max_length=255)),
-                    ('decided_at', models.DateTimeField(blank=True, null=True)),
-                    ('decision_note', models.CharField(blank=True, max_length=255)),
-                    ('created_at', models.DateTimeField(auto_now_add=True)),
-                    ('created_branch', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='source_branch_request', to='tenants.tenant')),
-                    ('created_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='branch_requests_created', to=settings.AUTH_USER_MODEL)),
-                    ('decided_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='branch_request_decisions', to=settings.AUTH_USER_MODEL)),
-                    ('parent', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='branch_requests', to='tenants.tenant')),
-                ],
-                options={
-                    'ordering': ['-created_at', '-id'],
-                },
-            ),
-            migrations.CreateModel(
-                name='ChatThread',
-                fields=[
-                    ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                    ('status', models.CharField(choices=[('OPEN', 'Open'), ('CLOSED', 'Closed')], default='OPEN', max_length=20)),
-                    ('subject', models.CharField(blank=True, max_length=200)),
-                    ('closed_at', models.DateTimeField(blank=True, null=True)),
-                    ('created_at', models.DateTimeField(auto_now_add=True)),
-                    ('updated_at', models.DateTimeField(auto_now=True)),
-                    ('closed_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='chat_threads_closed', to=settings.AUTH_USER_MODEL)),
-                    ('opened_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='chat_threads_opened', to=settings.AUTH_USER_MODEL)),
-                    ('tenant', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='chat_thread', to='tenants.tenant')),
-                ],
-                options={
-                    'ordering': ['-updated_at'],
-                },
-            ),
-            migrations.CreateModel(
-                name='ChatMessage',
-                fields=[
-                    ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                    ('side', models.CharField(choices=[('APEX', 'Apex'), ('TENANT', 'Wholesaler')], max_length=10)),
-                    ('body', models.TextField(blank=True)),
-                    ('image_url', models.CharField(blank=True, max_length=2048)),
-                    ('read_by_apex', models.BooleanField(default=False)),
-                    ('read_by_tenant', models.BooleanField(default=False)),
-                    ('created_at', models.DateTimeField(auto_now_add=True)),
-                    ('actor', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, to=settings.AUTH_USER_MODEL)),
-                    ('thread', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='messages', to='tenants.chatthread')),
-                ],
-                options={
-                    'ordering': ['created_at', 'id'],
-                },
-            ),
-            migrations.CreateModel(
-                name='Feedback',
-                fields=[
-                    ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                    ('subject', models.CharField(max_length=200)),
-                    ('body', models.TextField(blank=True)),
-                    ('category', models.CharField(blank=True, default='GENERAL', max_length=40)),
-                    ('status', models.CharField(choices=[('OPEN', 'Open'), ('READ', 'Read'), ('RESOLVED', 'Resolved')], default='OPEN', max_length=20)),
-                    ('contact', models.CharField(blank=True, max_length=120)),
-                    ('unread', models.BooleanField(default=True)),
-                    ('created_at', models.DateTimeField(auto_now_add=True)),
-                    ('tenant', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='feedback', to='tenants.tenant')),
-                ],
-                options={
-                    'ordering': ['-created_at'],
-                },
-            ),
-            migrations.CreateModel(
-                name='ModuleRequest',
-                fields=[
-                    ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                    ('requested_modules', models.CharField(max_length=120)),
-                    ('current_modules', models.CharField(blank=True, max_length=120)),
-                    ('note', models.CharField(blank=True, max_length=255)),
-                    ('status', models.CharField(choices=[('PENDING', 'Pending'), ('APPROVED', 'Approved'), ('REJECTED', 'Rejected')], default='PENDING', max_length=20)),
-                    ('projected_annual_fee', models.DecimalField(blank=True, decimal_places=2, max_digits=14, null=True)),
-                    ('review_note', models.CharField(blank=True, max_length=255)),
-                    ('created_at', models.DateTimeField(auto_now_add=True)),
-                    ('decided_at', models.DateTimeField(blank=True, null=True)),
-                    ('decided_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='module_request_decisions', to=settings.AUTH_USER_MODEL)),
-                    ('tenant', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='module_requests', to='tenants.tenant')),
-                ],
-                options={
-                    'ordering': ['-created_at'],
-                },
-            ),
-            migrations.CreateModel(
-                name='SubscriptionPayment',
-                fields=[
-                    ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                    ('transaction_id', models.CharField(max_length=60)),
-                    ('channel', models.CharField(blank=True, choices=[('TELEBIRR', 'Telebirr'), ('CBE', 'CBE'), ('BANK', 'Bank'), ('CASH', 'Cash'), ('OTHER', 'Other')], default='OTHER', max_length=20)),
-                    ('status', models.CharField(choices=[('PENDING', 'Pending'), ('APPROVED', 'Approved'), ('REJECTED', 'Rejected')], default='PENDING', max_length=20)),
-                    ('amount', models.DecimalField(decimal_places=2, default=Decimal('0.00'), max_digits=14)),
-                    ('years', models.PositiveSmallIntegerField(default=1)),
-                    ('paid_on', models.DateField()),
-                    ('covers_until', models.DateField()),
-                    ('note', models.CharField(blank=True, max_length=255)),
-                    ('submitted_at', models.DateTimeField(blank=True, null=True)),
-                    ('decided_at', models.DateTimeField(blank=True, null=True)),
-                    ('decision_note', models.CharField(blank=True, max_length=255)),
-                    ('created_at', models.DateTimeField(auto_now_add=True)),
-                    ('decided_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='subscription_decisions', to=settings.AUTH_USER_MODEL)),
-                    ('recorded_by', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, to=settings.AUTH_USER_MODEL)),
-                    ('submitted_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='subscription_submissions', to=settings.AUTH_USER_MODEL)),
-                    ('tenant', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='subscription_payments', to='tenants.tenant')),
-                ],
-                options={
-                    'ordering': ['-paid_on', '-id'],
-                },
-            ),
+        migrations.RunPython(create_missing_mirror_tables, migrations.RunPython.noop),
+        migrations.AlterModelOptions(
+            name='crystalname',
+            options={'ordering': ['name']},
+        ),
+        migrations.AlterModelOptions(
+            name='crystalnameproposal',
+            options={'ordering': ['created_at', 'id']},
+        ),
+        migrations.AlterModelOptions(
+            name='platformsalesagent',
+            options={'ordering': ['name']},
+        ),
+        migrations.AlterModelOptions(
+            name='pricingplan',
+            options={'ordering': ['-is_default', 'sort_order', 'name']},
+        ),
+        migrations.AlterModelOptions(
+            name='setuppayment',
+            options={'ordering': ['-created_at']},
+        ),
+        migrations.AddField(
+            model_name='tenant',
+            name='account_status',
+            field=models.CharField(choices=[('ACTIVE', 'Active'), ('SUSPENDED', 'Suspended'), ('BANNED', 'Banned'), ('DELETED', 'Deleted')], default='ACTIVE', max_length=20),
+        ),
+        migrations.AddField(
+            model_name='tenant',
+            name='annual_fee',
+            field=models.DecimalField(decimal_places=2, default=Decimal('0.00'), max_digits=14),
+        ),
+        migrations.AddField(
+            model_name='tenant',
+            name='banned_at',
+            field=models.DateTimeField(blank=True, null=True),
+        ),
+        migrations.AddField(
+            model_name='tenant',
+            name='banned_by',
+            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='tenants_banned', to=settings.AUTH_USER_MODEL),
+        ),
+        migrations.AddField(
+            model_name='tenant',
+            name='banned_reason',
+            field=models.CharField(blank=True, max_length=255),
+        ),
+        migrations.AddField(
+            model_name='tenant',
+            name='billing_hold',
+            field=models.BooleanField(default=False),
+        ),
+        migrations.AddField(
+            model_name='tenant',
+            name='billing_hold_note',
+            field=models.CharField(blank=True, max_length=255),
+        ),
+        migrations.AddField(
+            model_name='tenant',
+            name='billing_hold_set_at',
+            field=models.DateTimeField(blank=True, null=True),
+        ),
+        migrations.AddField(
+            model_name='tenant',
+            name='deleted_at',
+            field=models.DateTimeField(blank=True, null=True),
+        ),
+        migrations.AddField(
+            model_name='tenant',
+            name='deleted_by',
+            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='tenants_deleted', to=settings.AUTH_USER_MODEL),
+        ),
+        migrations.AddField(
+            model_name='tenant',
+            name='deleted_reason',
+            field=models.CharField(blank=True, max_length=255),
+        ),
+        migrations.AddField(
+            model_name='tenant',
+            name='fees_manually_set',
+            field=models.BooleanField(default=False),
+        ),
+        migrations.AddField(
+            model_name='tenant',
+            name='free_trial_ends_on',
+            field=models.DateField(blank=True, null=True),
+        ),
+        migrations.AddField(
+            model_name='tenant',
+            name='is_illustration',
+            field=models.BooleanField(default=False),
+        ),
+        migrations.AddField(
+            model_name='tenant',
+            name='sales_agent',
+            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='tenants', to='tenants.platformsalesagent'),
+        ),
+        migrations.AddField(
+            model_name='tenant',
+            name='setup_fee',
+            field=models.DecimalField(blank=True, decimal_places=2, max_digits=14, null=True),
+        ),
+        migrations.AddField(
+            model_name='tenant',
+            name='subscription_note',
+            field=models.CharField(blank=True, max_length=255),
+        ),
+        migrations.AddField(
+            model_name='tenant',
+            name='suspended_at',
+            field=models.DateTimeField(blank=True, null=True),
+        ),
+        migrations.AddField(
+            model_name='tenant',
+            name='suspended_by',
+            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='tenants_suspended', to=settings.AUTH_USER_MODEL),
+        ),
+        migrations.AddField(
+            model_name='tenant',
+            name='suspended_reason',
+            field=models.CharField(blank=True, max_length=255),
+        ),
+        migrations.CreateModel(
+            name='AuditLog',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('action', models.CharField(max_length=80)),
+                ('target_type', models.CharField(blank=True, max_length=40)),
+                ('target_id', models.CharField(blank=True, max_length=40)),
+                ('detail', models.CharField(blank=True, max_length=255)),
+                ('reason', models.TextField(blank=True)),
+                ('at', models.DateTimeField(auto_now_add=True)),
+                ('actor', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, to=settings.AUTH_USER_MODEL)),
             ],
+            options={
+                'ordering': ['-at'],
+            },
+        ),
+        migrations.CreateModel(
+            name='BranchPaymentRequest',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('transaction_ref', models.CharField(max_length=60)),
+                ('channel', models.CharField(blank=True, default='OTHER', max_length=20)),
+                ('years', models.PositiveSmallIntegerField(default=1)),
+                ('amount', models.DecimalField(decimal_places=2, default=Decimal('0.00'), max_digits=14)),
+                ('status', models.CharField(choices=[('PENDING', 'Pending'), ('APPROVED', 'Approved'), ('PARTIALLY_APPROVED', 'Partially approved'), ('REJECTED', 'Rejected')], default='PENDING', max_length=20)),
+                ('note', models.CharField(blank=True, max_length=255)),
+                ('submitted_at', models.DateTimeField(blank=True, null=True)),
+                ('decided_at', models.DateTimeField(blank=True, null=True)),
+                ('decision_note', models.CharField(blank=True, max_length=255)),
+                ('created_at', models.DateTimeField(auto_now_add=True)),
+                ('decided_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='branch_payment_decisions', to=settings.AUTH_USER_MODEL)),
+                ('parent', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='branch_payment_requests', to='tenants.tenant')),
+                ('submitted_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='branch_payment_submissions', to=settings.AUTH_USER_MODEL)),
+            ],
+            options={
+                'ordering': ['-created_at', '-id'],
+            },
+        ),
+        migrations.CreateModel(
+            name='BranchPaymentLine',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('amount', models.DecimalField(decimal_places=2, default=Decimal('0.00'), max_digits=14)),
+                ('years', models.PositiveSmallIntegerField(default=1)),
+                ('status', models.CharField(choices=[('PENDING', 'Pending'), ('APPROVED', 'Approved'), ('EXCLUDED', 'Excluded'), ('REJECTED', 'Rejected')], default='PENDING', max_length=20)),
+                ('covers_until', models.DateField()),
+                ('approved_until', models.DateField(blank=True, null=True)),
+                ('decision_note', models.CharField(blank=True, max_length=255)),
+                ('created_at', models.DateTimeField(auto_now_add=True)),
+                ('tenant', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='branch_payment_lines', to='tenants.tenant')),
+                ('request', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='lines', to='tenants.branchpaymentrequest')),
+            ],
+            options={
+                'ordering': ['tenant__name', 'id'],
+            },
+        ),
+        migrations.CreateModel(
+            name='BranchRequest',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('name', models.CharField(max_length=255)),
+                ('tin', models.CharField(max_length=50)),
+                ('phone', models.CharField(blank=True, max_length=40)),
+                ('address', models.CharField(blank=True, max_length=255)),
+                ('vat_rate', models.DecimalField(decimal_places=2, default=Decimal('15.00'), max_digits=5)),
+                ('module_inventory', models.BooleanField(default=True)),
+                ('module_hr', models.BooleanField(default=True)),
+                ('sales_role_enabled', models.BooleanField(default=False)),
+                ('make_main', models.BooleanField(default=False)),
+                ('manager_name', models.CharField(blank=True, max_length=120)),
+                ('manager_username', models.CharField(blank=True, max_length=150)),
+                ('manager_password_hash', models.CharField(blank=True, max_length=128)),
+                ('setup_channel', models.CharField(blank=True, default='OTHER', max_length=20)),
+                ('setup_transaction_ref', models.CharField(blank=True, max_length=60)),
+                ('setup_amount', models.DecimalField(decimal_places=2, default=Decimal('0.00'), max_digits=14)),
+                ('status', models.CharField(choices=[('PENDING', 'Pending'), ('APPROVED', 'Approved'), ('REJECTED', 'Rejected')], default='PENDING', max_length=20)),
+                ('note', models.CharField(blank=True, max_length=255)),
+                ('decided_at', models.DateTimeField(blank=True, null=True)),
+                ('decision_note', models.CharField(blank=True, max_length=255)),
+                ('created_at', models.DateTimeField(auto_now_add=True)),
+                ('created_branch', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='source_branch_request', to='tenants.tenant')),
+                ('created_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='branch_requests_created', to=settings.AUTH_USER_MODEL)),
+                ('decided_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='branch_request_decisions', to=settings.AUTH_USER_MODEL)),
+                ('parent', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='branch_requests', to='tenants.tenant')),
+            ],
+            options={
+                'ordering': ['-created_at', '-id'],
+            },
+        ),
+        migrations.CreateModel(
+            name='ChatThread',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('status', models.CharField(choices=[('OPEN', 'Open'), ('CLOSED', 'Closed')], default='OPEN', max_length=20)),
+                ('subject', models.CharField(blank=True, max_length=200)),
+                ('closed_at', models.DateTimeField(blank=True, null=True)),
+                ('created_at', models.DateTimeField(auto_now_add=True)),
+                ('updated_at', models.DateTimeField(auto_now=True)),
+                ('closed_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='chat_threads_closed', to=settings.AUTH_USER_MODEL)),
+                ('opened_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='chat_threads_opened', to=settings.AUTH_USER_MODEL)),
+                ('tenant', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='chat_thread', to='tenants.tenant')),
+            ],
+            options={
+                'ordering': ['-updated_at'],
+            },
+        ),
+        migrations.CreateModel(
+            name='ChatMessage',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('side', models.CharField(choices=[('APEX', 'Apex'), ('TENANT', 'Wholesaler')], max_length=10)),
+                ('body', models.TextField(blank=True)),
+                ('image_url', models.CharField(blank=True, max_length=2048)),
+                ('read_by_apex', models.BooleanField(default=False)),
+                ('read_by_tenant', models.BooleanField(default=False)),
+                ('created_at', models.DateTimeField(auto_now_add=True)),
+                ('actor', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, to=settings.AUTH_USER_MODEL)),
+                ('thread', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='messages', to='tenants.chatthread')),
+            ],
+            options={
+                'ordering': ['created_at', 'id'],
+            },
+        ),
+        migrations.CreateModel(
+            name='Feedback',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('subject', models.CharField(max_length=200)),
+                ('body', models.TextField(blank=True)),
+                ('category', models.CharField(blank=True, default='GENERAL', max_length=40)),
+                ('status', models.CharField(choices=[('OPEN', 'Open'), ('READ', 'Read'), ('RESOLVED', 'Resolved')], default='OPEN', max_length=20)),
+                ('contact', models.CharField(blank=True, max_length=120)),
+                ('unread', models.BooleanField(default=True)),
+                ('created_at', models.DateTimeField(auto_now_add=True)),
+                ('tenant', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='feedback', to='tenants.tenant')),
+            ],
+            options={
+                'ordering': ['-created_at'],
+            },
+        ),
+        migrations.CreateModel(
+            name='ModuleRequest',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('requested_modules', models.CharField(max_length=120)),
+                ('current_modules', models.CharField(blank=True, max_length=120)),
+                ('note', models.CharField(blank=True, max_length=255)),
+                ('status', models.CharField(choices=[('PENDING', 'Pending'), ('APPROVED', 'Approved'), ('REJECTED', 'Rejected')], default='PENDING', max_length=20)),
+                ('projected_annual_fee', models.DecimalField(blank=True, decimal_places=2, max_digits=14, null=True)),
+                ('review_note', models.CharField(blank=True, max_length=255)),
+                ('created_at', models.DateTimeField(auto_now_add=True)),
+                ('decided_at', models.DateTimeField(blank=True, null=True)),
+                ('decided_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='module_request_decisions', to=settings.AUTH_USER_MODEL)),
+                ('tenant', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='module_requests', to='tenants.tenant')),
+            ],
+            options={
+                'ordering': ['-created_at'],
+            },
+        ),
+        migrations.CreateModel(
+            name='SubscriptionPayment',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('transaction_id', models.CharField(max_length=60)),
+                ('channel', models.CharField(blank=True, choices=[('TELEBIRR', 'Telebirr'), ('CBE', 'CBE'), ('BANK', 'Bank'), ('CASH', 'Cash'), ('OTHER', 'Other')], default='OTHER', max_length=20)),
+                ('status', models.CharField(choices=[('PENDING', 'Pending'), ('APPROVED', 'Approved'), ('REJECTED', 'Rejected')], default='PENDING', max_length=20)),
+                ('amount', models.DecimalField(decimal_places=2, default=Decimal('0.00'), max_digits=14)),
+                ('years', models.PositiveSmallIntegerField(default=1)),
+                ('paid_on', models.DateField()),
+                ('covers_until', models.DateField()),
+                ('note', models.CharField(blank=True, max_length=255)),
+                ('submitted_at', models.DateTimeField(blank=True, null=True)),
+                ('decided_at', models.DateTimeField(blank=True, null=True)),
+                ('decision_note', models.CharField(blank=True, max_length=255)),
+                ('created_at', models.DateTimeField(auto_now_add=True)),
+                ('decided_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='subscription_decisions', to=settings.AUTH_USER_MODEL)),
+                ('recorded_by', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, to=settings.AUTH_USER_MODEL)),
+                ('submitted_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='subscription_submissions', to=settings.AUTH_USER_MODEL)),
+                ('tenant', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='subscription_payments', to='tenants.tenant')),
+            ],
+            options={
+                'ordering': ['-paid_on', '-id'],
+            },
         ),
     ]

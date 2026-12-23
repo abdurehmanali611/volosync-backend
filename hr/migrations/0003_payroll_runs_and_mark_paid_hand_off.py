@@ -49,6 +49,10 @@ def drop_legacy_period(apps, schema_editor):
 
 class Migration(migrations.Migration):
 
+    # MySQL cannot roll back DDL. Django still wraps RunPython in a
+    # transaction, and this migration creates/alters tables inside RunPython.
+    atomic = False
+
     dependencies = [
         ("hr", "0002_employee_otp_reset_at_employee_otp_reset_by_and_more"),
         ("tenants", "0002_tenant_subscription_paid_on_and_more"),

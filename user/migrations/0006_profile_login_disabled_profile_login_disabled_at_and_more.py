@@ -13,29 +13,24 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.SeparateDatabaseAndState(
-            database_operations=[],
-            state_operations=[
-            migrations.AddField(
-                model_name='profile',
-                name='login_disabled',
-                field=models.BooleanField(default=False),
-            ),
-            migrations.AddField(
-                model_name='profile',
-                name='login_disabled_at',
-                field=models.DateTimeField(blank=True, null=True),
-            ),
-            migrations.AddField(
-                model_name='profile',
-                name='login_disabled_by',
-                field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='staff_logins_disabled', to=settings.AUTH_USER_MODEL),
-            ),
-            migrations.AddField(
-                model_name='profile',
-                name='login_disabled_reason',
-                field=models.CharField(blank=True, max_length=255),
-            ),
-            ],
+        migrations.AddField(
+            model_name='profile',
+            name='login_disabled',
+            field=models.BooleanField(default=False),
+        ),
+        migrations.AddField(
+            model_name='profile',
+            name='login_disabled_at',
+            field=models.DateTimeField(blank=True, null=True),
+        ),
+        migrations.AddField(
+            model_name='profile',
+            name='login_disabled_by',
+            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='staff_logins_disabled', to=settings.AUTH_USER_MODEL),
+        ),
+        migrations.AddField(
+            model_name='profile',
+            name='login_disabled_reason',
+            field=models.CharField(blank=True, max_length=255),
         ),
     ]
