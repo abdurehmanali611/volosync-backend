@@ -34,6 +34,20 @@ def drop_legacy_period(apps, schema_editor):
         constraints = schema_editor.connection.introspection.get_constraints(
             cursor, SLIP_TABLE
         )
+    # MySQL may be using the (employee, period) unique index as the only index
+    # that supports the employee foreign key. Give that key its own index
+    # before the unique index, and then the period column, are removed.
+    employee_indexed = any(
+        (info.get("index") or info.get("unique"))
+        and (info.get("columns") or [])[:1] == ["employee_id"]
+        and set(info.get("columns") or []) != {"employee_id", "period"}
+        for info in constraints.values()
+    )
+    if not employee_indexed:
+        schema_editor.execute(
+            f"CREATE INDEX hr_payrollentry_employee_id_fk "
+            f"ON {SLIP_TABLE} (employee_id)"
+        )
     for name, info in constraints.items():
         if info.get("unique") and set(info.get("columns") or []) == {
             "employee_id",
