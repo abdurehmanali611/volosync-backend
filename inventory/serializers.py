@@ -278,6 +278,7 @@ class LotEditSerializer(serializers.ModelSerializer):
             "remaining_quantity",
             "unit_sales",
             "unit_cost",
+            "registration_date",
             "expiry_date",
             "note",
             "image",
