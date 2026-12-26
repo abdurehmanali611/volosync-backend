@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.db import transaction
 from rest_framework import serializers
 
 from .models import (
@@ -19,6 +20,8 @@ class CloudinaryImageField(serializers.ImageField):
     """Accept a Cloudinary URL on write and return it untouched on read."""
 
     def to_internal_value(self, data):
+        if data in ("", None):
+            return None
         if isinstance(data, str) and data.startswith(("http://", "https://")):
             return data
         return super().to_internal_value(data)
@@ -262,7 +265,7 @@ class LotEditSerializer(serializers.ModelSerializer):
     item_name = serializers.CharField(source="item.name", required=False)
     category = serializers.CharField(source="item.category", required=False)
     unit = serializers.CharField(source="item.unit", required=False)
-    image = serializers.CharField(required=False, allow_blank=True)
+    image = CloudinaryImageField(required=False, allow_null=True)
 
     class Meta:
         model = StockLot
@@ -302,11 +305,31 @@ class LotEditSerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         item_data = validated_data.pop("item", {})
-        for field, value in item_data.items():
-            setattr(instance.item, field, value)
-        if item_data:
-            instance.item.save(update_fields=list(item_data.keys()))
-        return super().update(instance, validated_data)
+        image = validated_data.pop("image", serializers.empty)
+        with transaction.atomic():
+            if item_data:
+                name = (item_data.get("name") or instance.item.name).strip()
+                category = item_data.get("category", instance.item.category) or ""
+                unit = item_data.get("unit", instance.item.unit) or ""
+                # Name and category live on the shared item. Move only this
+                # batch, so editing one voucher does not rename its siblings.
+                if name != instance.item.name or category != instance.item.category:
+                    item, _created = Item.objects.get_or_create(
+                        tenant=instance.tenant,
+                        name=name,
+                        category=category,
+                        defaults={"unit": unit},
+                    )
+                    if unit and item.unit != unit:
+                        item.unit = unit
+                        item.save(update_fields=["unit"])
+                    instance.item = item
+                elif "unit" in item_data and unit != instance.item.unit:
+                    instance.item.unit = unit
+                    instance.item.save(update_fields=["unit"])
+            if image is not serializers.empty:
+                instance.image = image or None
+            return super().update(instance, validated_data)
 
 
 class PromotionLineSerializer(serializers.ModelSerializer):

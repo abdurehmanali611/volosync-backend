@@ -144,6 +144,31 @@ class StockMovement(models.Model):
         ordering = ["-at"]
 
 
+class Supplier(models.Model):
+    """A supplier the manager registered for this wholesaler.
+
+    Store registration picks from this list. Lots and vouchers still keep the
+    supplier details they were saved with, so editing or removing a supplier
+    does not rewrite stock that is already on the books.
+    """
+
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, related_name="suppliers"
+    )
+    name = models.CharField(max_length=255)
+    address = models.CharField(max_length=255)
+    phone = models.CharField(max_length=40, blank=True)
+    tin = models.CharField(max_length=50, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
 class RegistrationRequest(models.Model):
     entity_type = "REGISTRATION"
 

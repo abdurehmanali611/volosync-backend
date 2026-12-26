@@ -4,6 +4,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 from django.core.files.storage import default_storage
+from django.db import transaction
 from django.db.models import ProtectedError, Q, Sum
 from django.utils import timezone
 from rest_framework import status
@@ -22,6 +23,7 @@ from .models import (
     PromotionRequest,
     RegistrationLine,
     RegistrationRequest,
+    Supplier,
     StockAssignment,
     StockLot,
     StockMovement,
@@ -134,6 +136,52 @@ def _create_stock_assignments(doc, rows):
             change_reason=row.get("change_reason", ""),
             unit_sales_at_assignment=lot.unit_sales,
         )
+
+
+def supplier_row(supplier):
+    return {
+        "id": supplier.id,
+        "name": supplier.name,
+        "address": supplier.address,
+        "phone": supplier.phone,
+        "tin": supplier.tin,
+    }
+
+
+def clean_supplier_text(value, limit):
+    return " ".join(str(value or "").split())[:limit]
+
+
+def parse_supplier_payload(raw, index=None):
+    """Name and address are required. Phone and TIN may be blank."""
+    label = f"Supplier {index}" if index else "Supplier"
+    if not isinstance(raw, dict):
+        return None, f"{label} is not valid."
+    name = clean_supplier_text(raw.get("name"), 255)
+    address = clean_supplier_text(raw.get("address"), 255)
+    phone = clean_supplier_text(raw.get("phone"), 40)
+    tin = clean_supplier_text(raw.get("tin"), 50)
+    if not name:
+        return None, f"{label} needs a name."
+    if not address:
+        return None, f"{label} needs an address."
+    return {"name": name, "address": address, "phone": phone, "tin": tin}, None
+
+
+def registered_supplier_fields(tenant, name):
+    """Copy the manager's supplier record onto a store registration."""
+    wanted = clean_supplier_text(name, 255)
+    if not wanted:
+        return None
+    supplier = Supplier.objects.filter(tenant=tenant, name__iexact=wanted).first()
+    if not supplier:
+        return None
+    return {
+        "supplier_name": supplier.name,
+        "supplier_phone": supplier.phone,
+        "supplier_address": supplier.address,
+        "supplier_tin": supplier.tin,
+    }
 
 
 def _store_draft(model, request, pk):
@@ -394,16 +442,32 @@ class RegistrationListCreateView(APIView):
         # Store registrations stay private drafts until the store keeper sends
         # them from Review; other roles create straight into their approval step.
         draft = role == "STORE"
+        supplier_fields = {
+            "supplier_name": serializer.validated_data.get("supplier_name", ""),
+            "supplier_phone": serializer.validated_data.get("supplier_phone", ""),
+            "supplier_address": serializer.validated_data.get("supplier_address", ""),
+            "supplier_tin": serializer.validated_data.get("supplier_tin", ""),
+        }
+        if draft:
+            bound = registered_supplier_fields(
+                tenant, serializer.validated_data.get("supplier_name", "")
+            )
+            if not bound:
+                return Response(
+                    {"errors": {"message": "Choose a registered supplier."}},
+                    status=400,
+                )
+            supplier_fields = bound
         doc = RegistrationRequest.objects.create(
             tenant=tenant,
             voucher_number=next_voucher(RegistrationRequest, tenant, "REG"),
             created_by=request.user,
             submitted_at=None if draft else timezone.now(),
             status="DRAFT" if draft else initial_status(role),
-            supplier_name=serializer.validated_data.get("supplier_name", ""),
-            supplier_phone=serializer.validated_data.get("supplier_phone", ""),
-            supplier_address=serializer.validated_data.get("supplier_address", ""),
-            supplier_tin=serializer.validated_data.get("supplier_tin", ""),
+            supplier_name=supplier_fields["supplier_name"],
+            supplier_phone=supplier_fields["supplier_phone"],
+            supplier_address=supplier_fields["supplier_address"],
+            supplier_tin=supplier_fields["supplier_tin"],
             note=serializer.validated_data.get("note", ""),
         )
         _create_registration_lines(doc, tenant, serializer.validated_data["lines"])
@@ -424,20 +488,25 @@ class RegistrationDraftView(APIView):
         serializer = RegistrationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        fields = [
-            field
-            for field in (
+        bound = registered_supplier_fields(tenant, data.get("supplier_name", ""))
+        if not bound:
+            return Response(
+                {"errors": {"message": "Choose a registered supplier."}},
+                status=400,
+            )
+        for field, value in bound.items():
+            setattr(doc, field, value)
+        if "note" in data:
+            doc.note = data.get("note", "")
+        doc.save(
+            update_fields=[
                 "supplier_name",
                 "supplier_phone",
                 "supplier_address",
                 "supplier_tin",
                 "note",
-            )
-            if field in data
-        ]
-        for field in fields:
-            setattr(doc, field, data[field])
-        doc.save(update_fields=fields)
+            ]
+        )
         doc.lines.all().delete()
         _create_registration_lines(doc, tenant, serializer.validated_data["lines"])
         return Response({"data": RegistrationSerializer(doc).data})
@@ -751,3 +820,103 @@ class PromotionDecisionView(APIView):
             return Response({"errors": {"message": "Not found."}}, status=404)
         decide(doc, request.user, request.data.get("decision"), request.data.get("note", ""))
         return Response({"data": PromotionSerializer(doc).data})
+
+
+class SupplierListCreateView(APIView):
+    """Store registration reads the list. Only the manager writes it."""
+
+    @require_roles("STORE", "FINANCE", "MANAGER")
+    def get(self, request):
+        tenant = tenant_of(request.user)
+        rows = Supplier.objects.filter(tenant=tenant)
+        return Response({"data": [supplier_row(row) for row in rows]})
+
+    @require_roles("MANAGER")
+    def post(self, request):
+        tenant = tenant_of(request.user)
+        raw_rows = request.data.get("suppliers")
+        if raw_rows is None and isinstance(request.data, dict) and request.data.get("name"):
+            raw_rows = [request.data]
+        if not isinstance(raw_rows, list) or not raw_rows:
+            return Response(
+                {"errors": {"message": "Add at least one supplier."}},
+                status=400,
+            )
+
+        parsed = []
+        seen = set()
+        for index, raw in enumerate(raw_rows, start=1):
+            row, error = parse_supplier_payload(raw, index if len(raw_rows) > 1 else None)
+            if error:
+                return Response({"errors": {"message": error}}, status=400)
+            key = row["name"].lower()
+            if key in seen:
+                return Response(
+                    {"errors": {"message": f"{row['name']} is listed more than once."}},
+                    status=400,
+                )
+            seen.add(key)
+            parsed.append(row)
+
+        existing = {
+            name.lower()
+            for name in Supplier.objects.filter(tenant=tenant).values_list("name", flat=True)
+        }
+        clash = next((row["name"] for row in parsed if row["name"].lower() in existing), None)
+        if clash:
+            return Response(
+                {"errors": {"message": f"{clash} is already registered."}},
+                status=400,
+            )
+
+        with transaction.atomic():
+            created = [
+                Supplier.objects.create(tenant=tenant, **row)
+                for row in parsed
+            ]
+        return Response(
+            {"data": [supplier_row(row) for row in created]},
+            status=201,
+        )
+
+
+class SupplierDetailView(APIView):
+    @require_roles("MANAGER")
+    def patch(self, request, pk):
+        tenant = tenant_of(request.user)
+        supplier = Supplier.objects.filter(tenant=tenant, pk=pk).first()
+        if not supplier:
+            return Response({"errors": {"message": "Supplier not found."}}, status=404)
+        row, error = parse_supplier_payload(
+            {
+                "name": request.data.get("name", supplier.name),
+                "address": request.data.get("address", supplier.address),
+                "phone": request.data.get("phone", supplier.phone),
+                "tin": request.data.get("tin", supplier.tin),
+            }
+        )
+        if error:
+            return Response({"errors": {"message": error}}, status=400)
+        clash = (
+            Supplier.objects.filter(tenant=tenant, name__iexact=row["name"])
+            .exclude(pk=supplier.pk)
+            .exists()
+        )
+        if clash:
+            return Response(
+                {"errors": {"message": f"{row['name']} is already registered."}},
+                status=400,
+            )
+        for field, value in row.items():
+            setattr(supplier, field, value)
+        supplier.save(update_fields=["name", "address", "phone", "tin", "updated_at"])
+        return Response({"data": supplier_row(supplier)})
+
+    @require_roles("MANAGER")
+    def delete(self, request, pk):
+        tenant = tenant_of(request.user)
+        supplier = Supplier.objects.filter(tenant=tenant, pk=pk).first()
+        if not supplier:
+            return Response({"errors": {"message": "Supplier not found."}}, status=404)
+        supplier.delete()
+        return Response({"data": {"id": pk, "deleted": True}})

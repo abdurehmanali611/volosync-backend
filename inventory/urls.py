@@ -19,6 +19,8 @@ from .views import (
     StockOutDraftView,
     StockOutListCreateView,
     StockOutSubmitView,
+    SupplierDetailView,
+    SupplierListCreateView,
 )
 
 urlpatterns = [
@@ -30,6 +32,8 @@ urlpatterns = [
     path("summary/", InventorySummaryView.as_view()),
     path("movements/", MovementListView.as_view()),
     path("agents/", AgentOptionsView.as_view()),
+    path("suppliers/", SupplierListCreateView.as_view()),
+    path("suppliers/<int:pk>/", SupplierDetailView.as_view()),
     path("registrations/", RegistrationListCreateView.as_view()),
     path("registrations/<int:pk>/", RegistrationDraftView.as_view()),
     path("registrations/<int:pk>/submit/", RegistrationSubmitView.as_view()),

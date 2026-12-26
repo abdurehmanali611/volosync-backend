@@ -18,6 +18,9 @@ from .models import (
     BranchPaymentLine,
     BranchPaymentRequest,
     BranchRequest,
+    ModuleRequest,
+    SetupPayment,
+    SubscriptionPayment,
     Tenant,
 )
 from .pricing import catalog, fees_for_modules
@@ -134,6 +137,58 @@ def heal_main(root):
         if tenant.is_main != want:
             tenant.is_main = want
             tenant.save(update_fields=["is_main"])
+
+
+COMPANY_ROOT_FIELDS = (
+    "subscription_expires_on",
+    "subscription_transaction_id",
+    "subscription_paid_on",
+    "subscription_note",
+    "annual_fee",
+    "setup_fee",
+    "account_status",
+    "suspended_reason",
+    "suspended_at",
+    "suspended_by",
+    "banned_reason",
+    "banned_at",
+    "banned_by",
+    "deleted_reason",
+    "deleted_at",
+    "deleted_by",
+    "is_illustration",
+    "billing_hold",
+    "billing_hold_note",
+    "billing_hold_set_at",
+    "free_trial_ends_on",
+    "fees_manually_set",
+    "sales_agent",
+)
+
+
+def hand_over_company_root(old, new):
+    """Move the company anchor onto the current main before the first branch is removed.
+
+    Later branches point at the tenant created with the company. Deleting that
+    row would cascade through the family, so the main branch becomes the new
+    root and company billing records move with it. Branch stock and staff stay
+    on the branch that owns them.
+    """
+    from user.models import Profile
+
+    for field in COMPANY_ROOT_FIELDS:
+        setattr(new, field, getattr(old, field))
+    if not new.logo_url and old.logo_url:
+        new.logo_url = old.logo_url
+    new.parent = None
+    new.save()
+    Tenant.objects.filter(parent=old).exclude(pk=new.pk).update(parent=new)
+    BranchRequest.objects.filter(parent=old).update(parent=new)
+    BranchPaymentRequest.objects.filter(parent=old).update(parent=new)
+    SubscriptionPayment.objects.filter(tenant=old).update(tenant=new)
+    SetupPayment.objects.filter(tenant=old).update(tenant=new)
+    ModuleRequest.objects.filter(tenant=old).update(tenant=new)
+    Profile.objects.filter(tenant=old, role="OWNER").update(tenant=new)
 
 
 def set_main(root, chosen):
@@ -970,20 +1025,37 @@ class BranchDetailView(APIView):
         if branch is None:
             return Response({"errors": {"message": "Not found."}}, status=404)
 
-        lots = StockLot.objects.filter(tenant=branch).count()
-        settlements = SalesSettlement.objects.filter(tenant=branch).count()
-        if branch.branches.exists():
+        if branch.is_main:
             return Response(
                 {
                     "errors": {
-                        "message": (
-                            f"{branch.name} is the branch this company's family starts "
-                            "from. It cannot be removed while other branches belong to it."
-                        )
+                        "message": "The main branch cannot be removed. Promote another branch first."
                     }
                 },
                 status=400,
             )
+
+        lots = StockLot.objects.filter(tenant=branch).count()
+        settlements = SalesSettlement.objects.filter(tenant=branch).count()
+        successor = None
+        if branch.branches.exists():
+            successor = (
+                Tenant.objects.filter(parent=branch, is_main=True).first()
+                if branch.parent_id is None
+                else None
+            )
+            if successor is None:
+                return Response(
+                    {
+                        "errors": {
+                            "message": (
+                                f"{branch.name} still has other branches attached to it, "
+                                "so it cannot be removed."
+                            )
+                        }
+                    },
+                    status=400,
+                )
         if lots or settlements:
             return Response(
                 {
@@ -999,6 +1071,8 @@ class BranchDetailView(APIView):
 
         with transaction.atomic():
             was_main = branch.is_main
+            if successor is not None:
+                hand_over_company_root(branch, successor)
             user_ids = list(branch.staff.values_list("user_id", flat=True))
             branch.delete()
             # A login that lost its only profile is useless, so drop it too.
