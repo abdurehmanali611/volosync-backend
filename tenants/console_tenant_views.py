@@ -11,6 +11,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from config.dates import day_start, day_end
 from inventory.models import StockLot
 from user.platform import require_platform_admin
 
@@ -746,8 +747,8 @@ class AdminDashboardView(APIView):
         unread_messages = ChatMessage.objects.filter(side="TENANT", read_by_apex=False)
         # Post-year billing: a null expiry is covered for its first year.
         year_start = today - timedelta(days=365)
-        covered_null = Q(subscription_expires_on__isnull=True, created_at__date__gte=year_start)
-        lapsed_null = Q(subscription_expires_on__isnull=True, created_at__date__lt=year_start)
+        covered_null = Q(subscription_expires_on__isnull=True, created_at__gte=day_start(year_start))
+        lapsed_null = Q(subscription_expires_on__isnull=True, created_at__lt=day_start(year_start))
         due_overdue = companies.filter(Q(subscription_expires_on__lt=today) | lapsed_null)
         return Response(
             {
@@ -764,8 +765,8 @@ class AdminDashboardView(APIView):
                         )
                         | Q(
                             subscription_expires_on__isnull=True,
-                            created_at__date__gte=year_start,
-                            created_at__date__lte=soon - timedelta(days=365),
+                            created_at__gte=day_start(year_start),
+                            created_at__lte=day_end(soon - timedelta(days=365)),
                         )
                     ).count(),
                     "expired": due_overdue.count(),
@@ -809,7 +810,7 @@ class AdminDashboardView(APIView):
                         messages__side="TENANT", messages__read_by_apex=False
                     ).distinct().count(),
                     "new_this_month": tenants.filter(
-                        created_at__date__gte=today.replace(day=1)
+                        created_at__gte=day_start(today.replace(day=1))
                     ).count(),
                     "subscription_statuses": status_counts(payments),
                 }

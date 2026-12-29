@@ -8,6 +8,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from config.dates import day_start
 from inventory.models import StockLot
 from user.platform import require_platform_admin
 
@@ -285,12 +286,12 @@ class MonthlySignupsView(APIView):
 
         latest = {}
         for payment in SetupPayment.objects.filter(
-            tenant__created_at__date__gte=start, tenant__created_at__date__lt=end
+            tenant__created_at__gte=day_start(start), tenant__created_at__lt=day_start(end)
         ).order_by("created_at"):
             latest[payment.tenant_id] = payment
 
         tenants = Tenant.objects.filter(
-            created_at__date__gte=start, created_at__date__lt=end
+            created_at__gte=day_start(start), created_at__lt=day_start(end)
         ).select_related("sales_agent", "parent")
         term = (params.get("search") or "").strip()
         if term:

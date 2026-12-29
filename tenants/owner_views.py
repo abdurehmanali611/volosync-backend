@@ -11,6 +11,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from config.dates import day_start, day_end
 from inventory.models import StockLot, StockMovement
 from sales.models import SalesAgent, SalesSettlement
 
@@ -253,9 +254,9 @@ def period_from_request(request):
 def windowed(queryset, start, end, field="created_at"):
     """Filter a DateTimeField down to a closed date window."""
     if start:
-        queryset = queryset.filter(**{f"{field}__date__gte": start})
+        queryset = queryset.filter(**{f"{field}__gte": day_start(start)})
     if end:
-        queryset = queryset.filter(**{f"{field}__date__lte": end})
+        queryset = queryset.filter(**{f"{field}__lte": day_end(end)})
     return queryset
 
 

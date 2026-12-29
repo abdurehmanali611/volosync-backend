@@ -23,6 +23,7 @@ from django.utils.dateparse import parse_date
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from config.dates import day_start, day_end
 from inventory.views import acting_role, require_roles, role_of, tenant_of
 
 from .models import (
@@ -2121,9 +2122,9 @@ class ChecklistRunListCreateView(APIView):
             qs = qs.filter(status=status_param.upper())
         day_from, day_to = _dates(request)
         if day_from:
-            qs = qs.filter(created_at__date__gte=day_from)
+            qs = qs.filter(created_at__gte=day_start(day_from))
         if day_to:
-            qs = qs.filter(created_at__date__lte=day_to)
+            qs = qs.filter(created_at__lte=day_end(day_to))
         return Response({"data": ChecklistRunSerializer(qs, many=True).data})
 
     @require_roles("HR", "MANAGER")
@@ -2794,9 +2795,9 @@ class ChatHistoryView(APIView):
         day_from = parse_date(request.query_params.get("from") or "")
         day_to = parse_date(request.query_params.get("to") or "")
         if day_from:
-            rows = rows.filter(created_at__date__gte=day_from)
+            rows = rows.filter(created_at__gte=day_start(day_from))
         if day_to:
-            rows = rows.filter(created_at__date__lte=day_to)
+            rows = rows.filter(created_at__lte=day_end(day_to))
         employee = request.query_params.get("employee")
         if employee:
             rows = rows.filter(thread__members__employee_id=employee).distinct()
@@ -3057,7 +3058,7 @@ class ManagerHrDashboardView(APIView):
                 ).count(),
                 "resets_30d": OtpResetRequest.objects.filter(
                     tenant=tenant,
-                    created_at__date__gte=today - timedelta(days=30),
+                    created_at__gte=day_start(today - timedelta(days=30)),
                 ).count(),
             },
             "recent_terminations": recent_terminations,

@@ -11,6 +11,7 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from approvals.services import decide
+from config.dates import day_start, day_end
 from inventory.views import require_roles, role_of, tenant_of
 
 from .models import SalesAgent, SalesSettlement
@@ -356,10 +357,10 @@ class SalesAgentRankingView(APIView):
         # An explicit window (the reporting period strip) overrides the preset.
         date_from = request.query_params.get("from")
         if date_from:
-            qs = qs.filter(created_at__date__gte=date_from)
+            qs = qs.filter(created_at__gte=day_start(date_from))
         date_to = request.query_params.get("to")
         if date_to:
-            qs = qs.filter(created_at__date__lte=date_to)
+            qs = qs.filter(created_at__lte=day_end(date_to))
         rows = (
             qs.values("assignment__sales_agent_id")
             .annotate(
@@ -459,7 +460,7 @@ class SettlementListCreateView(APIView):
             qs = qs.filter(created_at__gte=date_from)
         date_to = request.query_params.get("to")
         if date_to:
-            qs = qs.filter(created_at__date__lte=date_to)
+            qs = qs.filter(created_at__lte=day_end(date_to))
         agent_id = request.query_params.get("agent_id")
         if agent_id:
             qs = qs.filter(assignment__sales_agent_id=agent_id)
